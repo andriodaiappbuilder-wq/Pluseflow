@@ -1,0 +1,6 @@
+{
+  "name": "PulseFlow",
+  "description": "Conversational AI daily task companion with gesture controls, device usage insights, and compliant connected-app sharing.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

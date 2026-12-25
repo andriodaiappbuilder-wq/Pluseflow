@@ -1,0 +1,215 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTask(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.description is string && data.description.size() <= 500 &&
+        data.status in ['PENDING', 'COMPLETED', 'SKIPPED'] &&
+        data.origin in ['MANUAL', 'AI_USAGE', 'SHARED_APP', 'VOICE'] &&
+        data.gestureType in ['SWIPE_RIGHT', 'DOUBLE_TAP', 'SHAKE', 'TILT_LEFT', 'LONG_PRESS'] &&
+        data.usageTriggerApp is string && data.usageTriggerApp.size() <= 100 &&
+        data.usageTriggerLabel is string && data.usageTriggerLabel.size() <= 60 &&
+        data.sourceAppName is string && data.sourceAppName.size() <= 60 &&
+        data.linkedMessageSnippet is string && data.linkedMessageSnippet.size() <= 400 &&
+        data.xpValue is int && data.xpValue >= 1 && data.xpValue <= 500 &&
+        data.completedBy in ['NONE', 'GESTURE', 'USAGE_AUTO', 'VOICE', 'TAP'] &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAppLink(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.appName is string && data.appName.size() >= 1 && data.appName.size() <= 60 &&
+        data.packageName is string && data.packageName.size() >= 1 && data.packageName.size() <= 160 &&
+        data.category in ['MESSAGING', 'SOCIAL', 'PRODUCTIVITY', 'MEDIA', 'OTHER'] &&
+        data.autoSuggestTasks is bool &&
+        data.readSharedMessages is bool &&
+        data.usageTrackingEnabled is bool &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidConversation(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.role in ['USER', 'AI', 'PROACTIVE', 'SHARED'] &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 1500 &&
+        data.suggestedTaskTitle is string && data.suggestedTaskTitle.size() <= 120 &&
+        data.sourceApp is string && data.sourceApp.size() <= 60 &&
+        data.spoken is bool &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidPreferences(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.proactiveVoiceEnabled is bool &&
+        data.handsFreeListenEnabled is bool &&
+        data.proactiveIntervalSec is int && data.proactiveIntervalSec >= 20 && data.proactiveIntervalSec <= 600 &&
+        data.autoUsageAnalysisEnabled is bool &&
+        data.voicePersona in ['WARM', 'ENERGETIC', 'CALM'] &&
+        data.speechRate is number && data.speechRate >= 0.6 && data.speechRate <= 1.6 &&
+        data.gestureSensitivity is number && data.gestureSensitivity >= 0.5 && data.gestureSensitivity <= 2.0 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidUsageSnapshot(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.totalMinutesToday is int && data.totalMinutesToday >= 0 && data.totalMinutesToday <= 1440 &&
+        data.topAppsSummary is string && data.topAppsSummary.size() <= 500 &&
+        data.source in ['USAGE_STATS', 'IN_APP_ACTIVITY'] &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    match /users/{userId}/tasks/{taskId} {
+      allow get: if isOwner(userId) && isValidId(taskId);
+      allow list: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+        isValidId(taskId) &&
+        incoming().keys().hasAll([
+          'userId', 'title', 'description', 'status', 'origin', 'gestureType',
+          'usageTriggerApp', 'usageTriggerLabel', 'sourceAppName',
+          'linkedMessageSnippet', 'xpValue', 'completedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'title', 'description', 'status', 'origin', 'gestureType',
+          'usageTriggerApp', 'usageTriggerLabel', 'sourceAppName',
+          'linkedMessageSnippet', 'xpValue', 'completedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidTask(incoming(), userId);
+      allow update: if isOwner(userId) &&
+        isValidId(taskId) &&
+        isValidTask(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt && (
+          // Action: Complete or update status
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'completedBy', 'updatedAt']) ||
+          // Action: Edit task details or gesture binding
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'description', 'gestureType', 'usageTriggerApp',
+            'usageTriggerLabel', 'xpValue', 'updatedAt'
+          ])
+        );
+      allow delete: if isOwner(userId) && isValidId(taskId);
+    }
+
+    match /users/{userId}/appLinks/{appId} {
+      allow get: if isOwner(userId) && isValidId(appId);
+      allow list: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+        isValidId(appId) &&
+        incoming().keys().hasAll([
+          'userId', 'appName', 'packageName', 'category',
+          'autoSuggestTasks', 'readSharedMessages', 'usageTrackingEnabled',
+          'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'appName', 'packageName', 'category',
+          'autoSuggestTasks', 'readSharedMessages', 'usageTrackingEnabled',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidAppLink(incoming(), userId);
+      allow update: if isOwner(userId) &&
+        isValidId(appId) &&
+        isValidAppLink(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'appName', 'category', 'autoSuggestTasks', 'readSharedMessages',
+          'usageTrackingEnabled', 'updatedAt'
+        ]);
+      allow delete: if isOwner(userId) && isValidId(appId);
+    }
+
+    match /users/{userId}/conversations/{entryId} {
+      allow get: if isOwner(userId) && isValidId(entryId);
+      allow list: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+        isValidId(entryId) &&
+        incoming().keys().hasAll([
+          'userId', 'role', 'text', 'suggestedTaskTitle', 'sourceApp', 'spoken', 'createdAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'role', 'text', 'suggestedTaskTitle', 'sourceApp', 'spoken', 'createdAt'
+        ]) &&
+        isValidConversation(incoming(), userId);
+      allow update: if isOwner(userId) &&
+        isValidId(entryId) &&
+        isValidConversation(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['spoken']);
+      allow delete: if isOwner(userId) && isValidId(entryId);
+    }
+
+    match /users/{userId}/settings/{settingId} {
+      allow get: if isOwner(userId) && isValidId(settingId);
+      allow list: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+        isValidId(settingId) &&
+        incoming().keys().hasAll([
+          'userId', 'proactiveVoiceEnabled', 'handsFreeListenEnabled',
+          'proactiveIntervalSec', 'autoUsageAnalysisEnabled', 'voicePersona',
+          'speechRate', 'gestureSensitivity', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'proactiveVoiceEnabled', 'handsFreeListenEnabled',
+          'proactiveIntervalSec', 'autoUsageAnalysisEnabled', 'voicePersona',
+          'speechRate', 'gestureSensitivity', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidPreferences(incoming(), userId);
+      allow update: if isOwner(userId) &&
+        isValidId(settingId) &&
+        isValidPreferences(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'proactiveVoiceEnabled', 'handsFreeListenEnabled',
+          'proactiveIntervalSec', 'autoUsageAnalysisEnabled', 'voicePersona',
+          'speechRate', 'gestureSensitivity', 'updatedAt'
+        ]);
+      allow delete: if isOwner(userId) && isValidId(settingId);
+    }
+
+    match /users/{userId}/usageSnapshots/{snapshotId} {
+      allow get: if isOwner(userId) && isValidId(snapshotId);
+      allow list: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+        isValidId(snapshotId) &&
+        incoming().keys().hasAll([
+          'userId', 'totalMinutesToday', 'topAppsSummary', 'source', 'createdAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'totalMinutesToday', 'topAppsSummary', 'source', 'createdAt'
+        ]) &&
+        isValidUsageSnapshot(incoming(), userId);
+      allow update: if false;
+      allow delete: if isOwner(userId) && isValidId(snapshotId);
+    }
+  }
+}

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="pulse_bg">#FF0A0D14</color>
+    <color name="pulse_surface">#FF121722</color>
+    <color name="pulse_teal">#FF3CE0D0</color>
+    <color name="pulse_amber">#FFFFB454</color>
+</resources>
