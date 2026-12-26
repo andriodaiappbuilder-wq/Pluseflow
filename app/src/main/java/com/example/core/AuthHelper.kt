@@ -140,7 +140,16 @@ fun onGoogleSignInClicked(
             }
         } catch (e: GetCredentialCancellationException) {
             Log.w(AUTH_TAG, "Google Sign-In cancelled or dismissed: ${e.message}", e)
-            onAuthCancelled()
+            val detail = e.message.orEmpty()
+            val lower = detail.lowercase()
+            if (lower.contains("developer") || lower.contains("config") || lower.contains("reauth") ||
+                lower.contains("sha") || lower.contains("error") || lower.contains("fail") ||
+                lower.contains("28444") || lower.contains("16") || lower.contains("10")
+            ) {
+                onAuthError(detail.ifBlank { "Google Sign-In was rejected. Check your SHA-1 fingerprint in Firebase." })
+            } else {
+                onAuthCancelled()
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
