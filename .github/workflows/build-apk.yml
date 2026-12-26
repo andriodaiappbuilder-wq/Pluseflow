@@ -71,26 +71,48 @@ jobs:
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
+          echo "Repo has app/google-services.json: $([ -f app/google-services.json ] && echo yes || echo no)"
+          echo "GOOGLE_SERVICES_JSON secret length: ${#GOOGLE_SERVICES_JSON} chars"
+
           if [ -n "$GOOGLE_SERVICES_JSON" ] && { [ ! -f app/google-services.json ] || ! grep -q '"client_type"[[:space:]]*:[[:space:]]*3' app/google-services.json; }; then
-            printf '%s\n' "$GOOGLE_SERVICES_JSON" > app/google-services.json
-            echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON secret."
+            mkdir -p app
+            TRIMMED="$(printf '%s' "$GOOGLE_SERVICES_JSON" | tr -d '\r' | sed 's/^[[:space:]]*//')"
+            if printf '%s' "$TRIMMED" | grep -q '^{'; then
+              printf '%s\n' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+              echo "Wrote raw JSON from GOOGLE_SERVICES_JSON secret to app/google-services.json."
+            else
+              printf '%s' "$GOOGLE_SERVICES_JSON" | base64 -d > app/google-services.json
+              echo "Decoded base64 GOOGLE_SERVICES_JSON secret to app/google-services.json."
+            fi
           fi
+
           if [ ! -f app/google-services.json ]; then
-            echo "::warning::app/google-services.json is missing! Firebase & Google Sign-In will NOT work in this APK until you commit app/google-services.json or set the GOOGLE_SERVICES_JSON secret."
-            echo "### ⚠️ Missing Firebase Config" >> "$GITHUB_STEP_SUMMARY"
-            echo "\`app/google-services.json\` was not found. Commit it to your repo or add it as a \`GOOGLE_SERVICES_JSON\` repository secret for Google Sign-In, Firestore, and AI features to work." >> "$GITHUB_STEP_SUMMARY"
-          elif ! grep -q '"client_type"[[:space:]]*:[[:space:]]*3' app/google-services.json; then
-            echo "::warning::app/google-services.json is missing a Web OAuth client (client_type: 3). Google Sign-In will fail until it is included."
-            echo "### ⚠️ Incomplete Firebase Config" >> "$GITHUB_STEP_SUMMARY"
-            echo "\`app/google-services.json\` does not contain \`client_type: 3\` (Web OAuth client). Download an updated \`google-services.json\` from Firebase Console." >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "Verified app/google-services.json with Web OAuth client (client_type: 3)."
+            echo "::error::app/google-services.json is missing AND GOOGLE_SERVICES_JSON secret is empty or unavailable. Add it under GitHub repo Settings -> Secrets and variables -> Actions -> Repository secrets."
+            exit 1
           fi
+
+          python3 -m json.tool app/google-services.json >/dev/null || {
+            echo "::error::app/google-services.json is NOT valid JSON. Make sure you pasted the full contents of app/google-services.json (starting with { and ending with })."
+            exit 1
+          }
+
+          if ! grep -q 'com\.aistudio\.pulseflow\.krvxmt' app/google-services.json; then
+            echo "::error::app/google-services.json does not match package_name com.aistudio.pulseflow.krvxmt."
+            exit 1
+          fi
+
+          if ! grep -q '"client_type"[[:space:]]*:[[:space:]]*3' app/google-services.json; then
+            echo "::error::app/google-services.json is missing a Web OAuth client (client_type: 3)."
+            exit 1
+          fi
+
+          echo "Verified valid app/google-services.json for com.aistudio.pulseflow.krvxmt with Web OAuth client."
 
       - name: Build Debug APK
         run: |
           gradle :app:assembleDebug \
             --no-daemon \
+            --no-build-cache \
             --stacktrace \
             -Dorg.gradle.configuration-cache=false
 
