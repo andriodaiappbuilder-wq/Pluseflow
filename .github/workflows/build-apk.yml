@@ -19,20 +19,20 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Accept SDK licenses & install Android 37
+      - name: Set up Android SDK & accept licenses
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+          accept-android-sdk-licenses: true
+          log-accepted-android-sdk-licenses: false
+
+      - name: Install Android 37 platform & build-tools
         shell: bash
         run: |
           set +o pipefail
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          SDKMANAGER="$(command -v sdkmanager || ls "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -n 1)"
-          if [ -z "$SDKMANAGER" ]; then
-            echo "ERROR: sdkmanager not found under $SDK_ROOT"
-            exit 1
-          fi
-          echo "Using SDK_ROOT=$SDK_ROOT and SDKMANAGER=$SDKMANAGER"
-          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses
-          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools" "build-tools;37.0.0" "platforms;android-37.0" || \
-            "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools" "build-tools;37.0.0" "platforms;android-37"
+          sdkmanager --sdk_root="$SDK_ROOT" "build-tools;37.0.0" "platforms;android-37.0" || \
+            sdkmanager --sdk_root="$SDK_ROOT" "build-tools;37.0.0" "platforms;android-37"
 
       - name: Set up Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v6
